@@ -3,12 +3,14 @@ import CONFIG from './config.js';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CITIES = {xativa:{n:'Xàtiva',c:[38.9898,-0.5196],r:8,z:15}, valencia:{n:'València',c:[39.4699,-0.3763],r:14,z:14}};
-const ZONAS = {azul:'Azul', blanca:'Blanca', parking:'Parking', otra:'Otra'};
-const ZONAS_L = {azul:'Zona azul', blanca:'Zona blanca', parking:'Parking', otra:'Otra zona'};
+const ZONAS = {azul:'Azul', blanca:'Blanca', pmr:'Plaza PMR', parking:'Parking', otra:'Otra'};
+const ZONAS_L = {azul:'Zona azul', blanca:'Zona blanca', pmr:'Plaza PMR (movilidad reducida)', parking:'Parking', otra:'Otra zona'};
+const PMR_BLUE = '#0b4fb3';
 const DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 const ls = {get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 let city = ls.get('aparca.city') || 'xativa';
+let pmrOn = ls.get('aparca.pmr') === true;   // ¿el usuario tiene tarjeta de estacionamiento PMR?
 let entries = [], store = null, plan = null, near = false, me = null, uid = 'local';
 let isAdmin = false, listening = false, blocked = [];
 let confirmId = null, savedTimer = null;
@@ -22,7 +24,7 @@ const isHueco = e => e.tipo === 'hueco';
 const km = (a,b) => {const R=6371, t=Math.PI/180, dl=(b[0]-a[0])*t, dg=(b[1]-a[1])*t; const x=Math.sin(dl/2)**2+Math.cos(a[0]*t)*Math.cos(b[0]*t)*Math.sin(dg/2)**2; return 2*R*Math.asin(Math.sqrt(x))};
 const cityOf = (lat,lng) => {for (const [k,v] of Object.entries(CITIES)) if (km([lat,lng],v.c) < v.r) return k; return 'otra'};
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
-const badge = p => p >= .7 ? '#158552' : p >= .45 ? '#9a6700' : '#c0392b';
+const badge = (p,z) => z==='pmr' ? PMR_BLUE : p >= .7 ? '#158552' : p >= .45 ? '#9a6700' : '#c0392b';
 const dot = p => p >= .7 ? '#1f9d63' : p >= .45 ? '#f0a91b' : '#e2483a';
 const fmtDist = d => d==null ? '' : d<1 ? Math.round(d*1000/10)*10+' m' : d.toFixed(1)+' km';
 const status = t => { $('#status').textContent = t };
@@ -38,13 +40,15 @@ const SAMPLE = (() => {
     out.push({id:'s'+i,ciudad:'xativa',calle:s[k][0],zona:s[k][1],min:Math.max(0,Math.round(base*(busy?1.8:.7)*(.5+rnd()))),dia,hora,ts:0,tipo:'aparcado',lat:s[k][2]+(rnd()-.5)*.0005,lng:s[k][3]+(rnd()-.5)*.0005});}
   for (let i=0;i<50;i++){const k=[0,4,5,2,4,5,1][Math.floor(rnd()*7)], dia=Math.floor(rnd()*7), hora=8+rnd()*13;
     out.push({id:'h'+i,ciudad:'xativa',calle:s[k][0],zona:s[k][1],dia,hora,ts:0,tipo:'hueco',lat:s[k][2]+(rnd()-.5)*.0005,lng:s[k][3]+(rnd()-.5)*.0005});}
+  for (let i=0;i<8;i++){ const dia=Math.floor(rnd()*7), hora=9+rnd()*11;
+    out.push({id:'p'+i,ciudad:'xativa',calle:'Albereda Jaume I',zona:'pmr',dia,hora,ts:0,tipo:'hueco',lat:38.98930+(rnd()-.5)*.0002,lng:-0.52120+(rnd()-.5)*.0002}); }
   return out;
 })();
 function data(){const real=entries.filter(e=>e.ciudad===city); return real.length?{list:real,demo:false}:{list:city==='xativa'?SAMPLE:[],demo:city==='xativa'}}
 
 /* ---------- modelo de probabilidad ---------- */
 // Agrupa por celdas de ~80 m (si hay GPS) o por nombre de calle (si se apuntó a mano).
-const cellKey = e => (e.lat!=null && e.lng!=null) ? 'g'+Math.round(e.lat/0.0007)+'_'+Math.round(e.lng/0.0009) : 'c'+(norm(e.calle)||e.calle);
+const cellKey = e => (e.zona==='pmr' ? 'p' : '') + ((e.lat!=null && e.lng!=null) ? 'g'+Math.round(e.lat/0.0007)+'_'+Math.round(e.lng/0.0009) : 'c'+(norm(e.calle)||e.calle));
 function rank(list, dia, hora){
   const by = {};
   for (const e of list){
@@ -71,6 +75,7 @@ function rank(list, dia, hora){
 const metaOf = g => [ZONAS_L[g.zona]||g.zona, fmtDist(g.dist), g.m!=null?`unos ${Math.max(1,Math.round(g.m))} min`:''].filter(Boolean).join(' · ');
 
 /* ---------- mapa ---------- */
+const PMR_SVG = '<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1.5" y="1.5" width="27" height="27" rx="7" fill="#0b4fb3" stroke="#fff" stroke-width="3"/><g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="8.3" r="1.6" fill="#fff" stroke="none"/><path d="M13.5 11v5h5l2 4.5"/><path d="M11 13.6a5 5 0 1 0 6.4 6.2"/></g></svg>';
 let map=null, layer=null, meMarker=null, mapCity=null;
 function initMap(){
   if (!window.L) { status('No se ha podido cargar el mapa.'); return; }
@@ -83,6 +88,12 @@ function renderMap(r){
   if (mapCity !== city){ map.setView(CITIES[city].c, CITIES[city].z); mapCity = city; }
   layer.clearLayers();
   for (const g of r){ if (!g.pos) continue;
+    if (g.zona==='pmr'){
+      const icon = L.divIcon({className:'pmr-pin', iconSize:[30,30], iconAnchor:[15,15], html:PMR_SVG});
+      const pm = L.marker(g.pos, {icon, title:'Plaza PMR'});
+      pm.bindPopup(`<b>Plaza PMR · ${esc(g.calle)}</b><br>Reservada para personas con tarjeta de estacionamiento de movilidad reducida.<br>Vista libre: ${g.nh} ${g.nh===1?'vez':'veces'} · ${Math.round(g.p*100)}% a esta hora<br><a href="${mapsUrl(g)}" target="_blank" rel="noopener">Cómo llegar ›</a>`);
+      layer.addLayer(pm); continue;
+    }
     const m = L.circleMarker(g.pos, {radius:7+Math.min(9,(g.n+g.nh)/2), color:'#fff', weight:3, fillColor:dot(g.p), fillOpacity:1});
     m.bindPopup(`<b>${esc(g.calle)}</b><br>${Math.round(g.p*100)}% de encontrar sitio en 5 min o menos<br>${esc(metaOf(g))}<br><a href="${mapsUrl(g)}" target="_blank" rel="noopener">Cómo llegar ›</a>`);
     layer.addLayer(m);
@@ -91,17 +102,17 @@ function renderMap(r){
 }
 
 /* ---------- pintar ---------- */
-function current(){ const {dia,hora} = plan || nowDH(); const {list,demo} = data(); return {dia,hora,list,demo,r:rank(list,dia,hora)}; }
+function current(){ const {dia,hora} = plan || nowDH(); const {list,demo} = data(); const all = rank(list,dia,hora); return {dia,hora,list,demo,all,r:all.filter(g=>g.zona!=='pmr' || pmrOn)}; }
 function render(){
-  const {dia,hora,list,demo,r} = current();
+  const {dia,hora,list,demo,r,all} = current();
   $('#cities').innerHTML = Object.entries(CITIES).map(([k,v])=>`<button data-c="${k}" aria-pressed="${k===city}">${v.n}</button>`).join('');
   $('#whenLbl').textContent = (plan ? 'El ' : 'Ahora · ') + DIAS[dia] + ' ' + hm(hora) + (near ? ' · cerca de ti' : '');
   $('#btnWhen').textContent = plan ? 'Volver a ahora' : 'Otra hora';
   for (const [d,h] of [['#pDia','#pHora'],['#pDia2','#pHora2']]) { if (document.activeElement!==$(d)) $(d).value = dia; if (document.activeElement!==$(h)) $(h).value = hm(hora); }
-  renderMap(r);
+  renderMap(all);
   const g = r[0];
   $('#best').innerHTML = g
-    ? `<div class="pick"><div class="badge" style="background:${badge(g.p)}">${Math.round(g.p*100)}%</div><div class="t"><span class="sub">${demo?'Ejemplo · ':''}Mejor opción</span><b>${esc(g.calle)}</b><span class="sub">${esc(metaOf(g))}</span></div><a class="go" href="${mapsUrl(g)}" target="_blank" rel="noopener">Ir</a></div>`
+    ? `<div class="pick"><div class="badge" style="background:${badge(g.p,g.zona)}">${Math.round(g.p*100)}%</div><div class="t"><span class="sub">${demo?'Ejemplo · ':''}Mejor opción</span><b>${esc(g.calle)}</b><span class="sub">${esc(metaOf(g))}</span></div><a class="go" href="${mapsUrl(g)}" target="_blank" rel="noopener">Ir</a></div>`
     : `<div class="pick"><div class="t"><b>Aún no hay datos aquí</b><span class="sub">${near?'Nada a menos de 1 km para esta hora.':'Marca los huecos que veas y, en unos días, la app te dirá dónde aparcar.'}</span></div></div>`;
   renderRank(r, list, demo, dia, hora); renderHist();
 }
@@ -110,7 +121,7 @@ function renderRank(r, list, demo, dia, hora){
   $('#dataCount').textContent = demo ? 'Datos de ejemplo' : `${list.length} datos`;
   $('#rankSub').textContent = `${CITIES[city].n} · ${plan?'':'ahora, '}${DIAS[dia]} ${hm(hora)}${near?' · a menos de 1 km':''}`;
   $('#demo').hidden = !demo;
-  $('#recs').innerHTML = r.length ? r.slice(0,10).map(g=>`<a class="li" href="${mapsUrl(g)}" target="_blank" rel="noopener"><div class="badge" style="background:${badge(g.p)}">${Math.round(g.p*100)}%</div><div class="t"><b>${esc(g.calle)}</b><span class="sub">${esc(metaOf(g))}</span></div>${ICON_CHEV}</a>`).join('')
+  $('#recs').innerHTML = r.length ? r.slice(0,10).map(g=>`<a class="li" href="${mapsUrl(g)}" target="_blank" rel="noopener"><div class="badge" style="background:${badge(g.p,g.zona)}">${Math.round(g.p*100)}%</div><div class="t"><b>${esc(g.calle)}</b><span class="sub">${esc(metaOf(g))}</span></div>${ICON_CHEV}</a>`).join('')
     : `<div class="empty">${near?'No hay datos a menos de 1 km de ti para esta hora.':'Todavía no hay datos en '+esc(CITIES[city].n)+'. Cada hueco que marquéis suma.'}</div>`;
   const ap = list.filter(e=>!isHueco(e) && e.min!=null), hs=[];
   for (let h=7;h<=23;h++){ const xs=ap.filter(e=>Math.floor(e.hora)===h); hs.push({h, v:xs.length?xs.reduce((a,e)=>a+e.min,0)/xs.length:null}); }
@@ -153,7 +164,7 @@ async function streetOf(lat,lng){
   }catch(e){ return ''; }
 }
 function zonaFor(lat,lng){ // la zona más usada a menos de ~60 m; si no, la última que usaste
-  const c = {}; entries.filter(e=>e.lat!=null && km([lat,lng],[e.lat,e.lng])<.06).forEach(e=>c[e.zona]=(c[e.zona]||0)+1);
+  const c = {}; entries.filter(e=>e.lat!=null && e.zona!=='pmr' && km([lat,lng],[e.lat,e.lng])<.06).forEach(e=>c[e.zona]=(c[e.zona]||0)+1);
   return (Object.entries(c).sort((a,b)=>b[1]-a[1])[0]||[form.zona])[0];
 }
 
@@ -188,7 +199,7 @@ function showSaved(e, keepTimer){
     <h2>${isHueco(e)?'Hueco guardado':'Aparcamiento guardado'}</h2>
     <div class="sub center">${esc(e.calle||'Buscando el nombre de la calle…')} · ${hm(e.hora)}${e.acc?' · precisión '+e.acc+' m':''}</div></div>
     ${!isHueco(e) ? `<div><div class="flbl">¿Cuánto has tardado en encontrar sitio?</div><div class="seg big tarde" role="group" aria-label="Tiempo buscando">${TARDE.map(([l,v],i)=>`<button data-tm="${v}" aria-pressed="${i===tardeIdx(e.min)}">${l}</button>`).join('')}</div></div>` : ''}
-    <div><div class="flbl">Tipo de zona</div><div class="seg big" role="group" aria-label="Tipo de zona">${Object.entries(ZONAS).map(([k,v])=>`<button data-tz="${k}" aria-pressed="${k===e.zona}">${v}</button>`).join('')}</div></div>
+    <div><div class="flbl">Tipo de zona</div><div class="seg big zonas" role="group" aria-label="Tipo de zona">${Object.entries(ZONAS).map(([k,v])=>`<button data-tz="${k}" aria-pressed="${k===e.zona}">${v}</button>`).join('')}</div></div>
     ${store?.cloud ? `<div class="note"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.5"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M15 14c3 0 6 1.6 6 4.5"/></svg><span>Ya lo ve todo el grupo. Hoy lleváis ${nToday} ${nToday===1?'hueco':'huecos'} en ${esc(CITIES[e.ciudad]?.n||'esta zona')}.</span></div>` : ''}
     <div style="display:flex;flex-direction:column;gap:4px"><button class="cap c-dark" data-close>Listo</button><button class="link" data-undo="${esc(e.id)}">Deshacer</button></div>`;
   openModal('#saved');
@@ -262,7 +273,7 @@ $('#scrim').addEventListener('click', closeModals);
 $('#btnShare').addEventListener('click', async ()=>{ const url=location.href.split('#')[0];
   try{ if (navigator.share){ await navigator.share({title:'Dónde aparcar', text:'Únete a nuestra app para encontrar aparcamiento', url}); return; } await navigator.clipboard.writeText(url); $('#btnShare').textContent='Enlace copiado'; setTimeout(()=>$('#btnShare').textContent='Copiar enlace',2000);}catch(e){} });
 $('#fTipo').addEventListener('click', ev=>{const b=ev.target.closest('[data-ft]'); if(!b) return; form.tipo=b.dataset.ft; renderForm();});
-$('#fZona').addEventListener('click', ev=>{const b=ev.target.closest('[data-z]'); if(!b) return; form.zona=b.dataset.z; ls.set('aparca.zona',form.zona); renderForm();});
+$('#fZona').addEventListener('click', ev=>{const b=ev.target.closest('[data-z]'); if(!b) return; form.zona=b.dataset.z; if (form.zona!=='pmr') ls.set('aparca.zona',form.zona); renderForm();});
 $('#form').addEventListener('submit', async ev=>{
   ev.preventDefault(); if(!store) return; const calle=$('#fCalle').value.trim(); if(!calle) return;
   const [H,M] = $('#fHora').value.split(':').map(Number); const t=new Date(); t.setHours(H,M,0,0);
@@ -277,7 +288,7 @@ $('#saved').addEventListener('click', async ev=>{
   if (u){ try{ await store.del(u.dataset.undo); }catch(e){} closeModals(); return; }
   const tm=ev.target.closest('[data-tm]');
   if (tm){ clearTimeout(savedTimer); const e=entries.find(x=>x.id===$('#saved').dataset.id); if(!e) return; const n={...e, min:Number(tm.dataset.tm)}; await store.put(n); showSaved(n,true); return; }
-  if (z){ clearTimeout(savedTimer); const e=entries.find(x=>x.id===$('#saved').dataset.id); if(!e) return; const n={...e, zona:z.dataset.tz}; form.zona=n.zona; ls.set('aparca.zona',n.zona); await store.put(n); showSaved(n,true); }
+  if (z){ clearTimeout(savedTimer); const e=entries.find(x=>x.id===$('#saved').dataset.id); if(!e) return; const n={...e, zona:z.dataset.tz}; if (n.zona!=='pmr'){ form.zona=n.zona; ls.set('aparca.zona',n.zona); } await store.put(n); showSaved(n,true); }
 });
 $('#hist').addEventListener('click', async ev=>{const b=ev.target.closest('[data-del]'); if(!b) return; const id=b.dataset.del;
   if (confirmId!==id){ confirmId=id; renderHist(); return; } confirmId=null; try{ await store.del(id); }catch(e){ status('No se ha podido borrar.'); }});
@@ -295,6 +306,8 @@ function setPlanFrom(d,h){ const [H,M]=($(h).value||'12:00').split(':').map(Numb
 $('#pDia').addEventListener('change', ()=>setPlanFrom('#pDia','#pHora')); $('#pHora').addEventListener('change', ()=>setPlanFrom('#pDia','#pHora'));
 $('#pDia2').addEventListener('change', ()=>setPlanFrom('#pDia2','#pHora2')); $('#pHora2').addEventListener('change', ()=>setPlanFrom('#pDia2','#pHora2'));
 setInterval(()=>{ if(!plan) render(); }, 60000);
+$('#pmrToggle').checked = pmrOn;
+$('#pmrToggle').addEventListener('change', e=>{ pmrOn = e.target.checked; ls.set('aparca.pmr', pmrOn); render(); });
 
 /* ---------- arranque ---------- */
 function startData(){ if (listening) return; listening=true; store.listen(list=>{ entries=list; render(); renderAdmin(); }); }

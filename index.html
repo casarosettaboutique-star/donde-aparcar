@@ -48,6 +48,16 @@ button{cursor:pointer;border:0;background:none;padding:0}
 .seg button[aria-pressed=true]{background:var(--card);font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,.12)}
 .seg.big button{height:44px;font-size:15px}
 .seg.big button[aria-pressed=true]{color:var(--blue)}
+.seg.zonas{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg.zonas button{font-size:14px}
+.pmr-pin{background:none;border:0}
+.sw{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--card);border-radius:18px;margin-top:16px}
+.sw .t{flex:1;display:flex;flex-direction:column}
+.sw b{font-size:16px;font-weight:600}
+.sw input{appearance:none;-webkit-appearance:none;width:51px;height:31px;border-radius:16px;background:var(--fill);position:relative;flex:none;cursor:pointer;transition:background .2s}
+.sw input::after{content:'';position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2);transition:transform .2s}
+.sw input:checked{background:#158552}
+.sw input:checked::after{transform:translateX(20px)}
 .badge{width:46px;height:46px;border-radius:12px;color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex:none}
 .pick{display:flex;align-items:center;gap:12px;padding:12px;border-radius:20px;background:var(--card)}
 .pick .t{display:flex;flex-direction:column;flex:1}
@@ -128,7 +138,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
    <label><span>Hora</span><input id="fHora" type="time" required></label>
   </div>
   <datalist id="calles"></datalist>
-  <div><div class="flbl">Tipo de zona</div><div class="seg big" id="fZona" role="group" aria-label="Tipo de zona"></div></div>
+  <div><div class="flbl">Tipo de zona</div><div class="seg big zonas" id="fZona" role="group" aria-label="Tipo de zona"></div></div>
   <button class="cap c-dark" type="submit">Guardar</button>
   <button class="link" type="button" id="btnClose" style="color:var(--blue)">Cancelar</button>
  </form>
@@ -171,6 +181,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
    <button data-f="now" aria-pressed="true">Ahora</button><button data-f="near" aria-pressed="false">Cerca de mí</button><button data-f="other" aria-pressed="false">Otra hora</button>
   </div>
   <div class="timepick" id="timepick2" hidden style="margin-top:10px"><select id="pDia2" aria-label="Día"></select><input id="pHora2" type="time" aria-label="Hora"></div>
+  <label class="sw"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1.5" y="1.5" width="27" height="27" rx="7" fill="#0b4fb3"/><g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="8.3" r="1.6" fill="#fff" stroke="none"/><path d="M13.5 11v5h5l2 4.5"/><path d="M11 13.6a5 5 0 1 0 6.4 6.2"/></g></svg><span class="t"><b>Tengo tarjeta PMR</b><span class="sub">Incluir en las recomendaciones las plazas de movilidad reducida</span></span><input type="checkbox" id="pmrToggle" role="switch" aria-label="Tengo tarjeta de estacionamiento PMR"></label>
   <div class="demo" id="demo" hidden>Son datos de ejemplo para que veas cómo funciona. Desaparecen en cuanto se guarde el primer registro en esta ciudad.</div>
   <div class="group" id="recs"></div>
   <div class="hdr" id="hoursHdr">Cuándo es más fácil (minutos buscando)</div>
