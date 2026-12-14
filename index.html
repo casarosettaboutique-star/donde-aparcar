@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dónde aparcar</title>
+<meta name="theme-color" content="#f2efe9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Aparcar">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{
+  --blue:#1257c4;--green:#158552;--orange:#ff6a3d;--red:#c0392b;
+  --ink:#111418;--mute:#6b6f76;--bg:#f2f2f7;--card:#fff;--fill:rgba(118,118,128,.14);--sep:rgba(60,60,67,.18);
+  --glass:rgba(255,255,255,.78);--glass-b:rgba(255,255,255,.85);--shadow:0 10px 40px rgba(17,20,24,.16);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --ink:#f5f5f7;--mute:#a1a1a8;--bg:#000;--card:#1c1c1e;--fill:rgba(118,118,128,.28);--sep:rgba(84,84,88,.5);
+  --glass:rgba(30,30,32,.72);--glass-b:rgba(255,255,255,.08);--shadow:0 10px 40px rgba(0,0,0,.5);--blue:#3b82f6}}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:17px/1.35 var(--font);letter-spacing:-.2px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+[hidden]{display:none!important}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(28px) saturate(180%);backdrop-filter:blur(28px) saturate(180%);border:1px solid var(--glass-b);box-shadow:var(--shadow)}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--sep);margin:0 auto}
+.sub{font-size:14px;color:var(--mute)}
+.cap{height:56px;border-radius:28px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:600;color:#fff;width:100%}
+.cap svg{flex:none}
+.c-green{background:var(--green)}.c-blue{background:var(--blue)}.c-orange{background:var(--orange);height:60px;border-radius:30px;font-size:19px;font-weight:700}
+.c-soft{background:var(--fill);color:var(--ink);height:48px}
+.c-softg{background:rgba(21,133,82,.14);color:var(--green);height:48px}
+.c-park{background:#c8461f}
+.seg.tarde{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg.tarde button{font-size:14px}
+.c-dark{background:var(--ink);color:var(--bg);height:54px}
+.row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;padding:3px;border-radius:12px;background:var(--fill)}
+.seg button{height:36px;border-radius:9px;font-size:14px;font-weight:500}
+.seg button[aria-pressed=true]{background:var(--card);font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.seg.big button{height:44px;font-size:15px}
+.seg.big button[aria-pressed=true]{color:var(--blue)}
+.badge{width:46px;height:46px;border-radius:12px;color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex:none}
+.pick{display:flex;align-items:center;gap:12px;padding:12px;border-radius:20px;background:var(--card)}
+.pick .t{display:flex;flex-direction:column;flex:1}
+.pick b{font-size:17px;font-weight:600}
+.go{height:36px;padding:0 16px;border-radius:18px;background:var(--blue);color:#fff;font-size:15px;font-weight:600;display:flex;align-items:center;text-decoration:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#map{position:fixed;inset:0;z-index:0;background:#f2efe9}
+.leaflet-tile-pane{filter:saturate(.55) brightness(1.03) contrast(.95)}
+@media (prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(.92) hue-rotate(180deg) saturate(.5) brightness(.9)}}
+.leaflet-control-attribution{font-size:10px;background:rgba(255,255,255,.6)!important;border-radius:8px 0 0 0}
+.fabs{position:fixed;top:calc(env(safe-area-inset-top) + 12px);right:12px;z-index:10;width:48px;border-radius:24px;display:flex;flex-direction:column}
+.fabs button{height:48px;display:flex;align-items:center;justify-content:center}
+.fabs hr{border:0;height:1px;margin:0 10px;background:var(--sep)}
+.live{position:fixed;z-index:10;top:calc(env(safe-area-inset-top) + 12px);left:12px;right:72px;border-radius:32px;background:rgba(17,20,24,.88);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.live .ic{width:40px;height:40px;border-radius:50%;background:#1257c4;display:flex;align-items:center;justify-content:center;flex:none}
+.live .t{display:flex;flex-direction:column;flex:1;line-height:1.2}
+.live .t span:first-child{font-size:13px;opacity:.7}
+.live .t span:last-child{font-size:14px;font-weight:600}
+.live .clk{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.sheet{position:fixed;z-index:20;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 8px);border-radius:34px;padding:8px 16px 18px;display:flex;flex-direction:column;gap:14px;max-width:520px;margin:0 auto}
+.when{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.when .lbl{font-size:13px;font-weight:600;color:var(--mute);padding-left:4px}
+.when button{font-size:13px;font-weight:600;color:var(--blue);padding:8px 4px}
+.timepick{display:flex;gap:8px}
+.timepick select,.timepick input{flex:1;height:40px;border:0;border-radius:10px;background:var(--fill);padding:0 10px;font-size:16px}
+</style>
+<div id="map" role="application" aria-label="Mapa de aparcamiento"></div>
+
+<div class="fabs glass">
+ <button id="btnList" aria-label="Mejores sitios"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg></button>
+ <hr>
+ <button id="btnLoc" aria-label="Mi ubicación"><svg width="20" height="20" viewBox="0 0 24 24" fill="var(--blue)" aria-hidden="true"><path d="M21 3L3 10.5l7.5 2.5L13 21l8-18z"/></svg></button>
+</div>
+
+<section class="sheet glass" id="home">
+ <div class="grab"></div>
+ <div class="seg big" id="cities" role="group" aria-label="Ciudad"></div>
+ <div class="when"><span class="lbl" id="whenLbl">Ahora</span><button id="btnWhen">Otra hora</button></div>
+ <div class="timepick" id="timepick" hidden><select id="pDia" aria-label="Día"></select><input id="pHora" type="time" aria-label="Hora"></div>
+ <div id="best"></div>
+ <div class="row2" id="idleBtns">
+  <button class="cap c-green" id="btnSeen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Veo un hueco</button>
+  <button class="cap c-park" id="btnPark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>He aparcado</button>
+ </div>
+</section>
+
+<style>
+.scrim{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.25)}
+.modal{position:fixed;z-index:31;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 8px);border-radius:34px;padding:8px 18px 18px;display:flex;flex-direction:column;gap:16px;max-width:520px;margin:0 auto;max-height:calc(100% - 60px);overflow:auto}
+.ok{width:60px;height:60px;border-radius:50%;background:var(--green);display:flex;align-items:center;justify-content:center;margin:0 auto}
+.modal h2{margin:0;font-size:24px;font-weight:700;letter-spacing:-.4px;text-align:center}
+.center{text-align:center}
+.flbl{font-size:13px;color:var(--mute);padding-left:4px;margin-bottom:6px}
+.note{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:var(--card);font-size:15px}
+.link{height:44px;display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--red);width:100%}
+.field{display:flex;flex-direction:column;background:var(--card);border-radius:14px;overflow:hidden}
+.field label{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 14px;font-size:16px}
+.field label+label{border-top:.5px solid var(--sep)}
+.field label span{width:96px;flex:none;color:var(--mute)}
+.field input{flex:1;border:0;background:none;height:46px;font-size:16px;outline:none}
+</style>
+<div class="scrim" id="scrim" hidden></div>
+<section class="modal glass" id="saved" hidden aria-live="polite"></section>
+
+<section class="modal glass" id="manual" hidden>
+ <div class="grab"></div>
+ <h2>Apuntar a mano</h2>
+ <form id="form" autocomplete="off" style="display:flex;flex-direction:column;gap:14px">
+  <div class="seg big" id="fTipo" role="group" aria-label="Qué apuntas"></div>
+  <div class="field">
+   <label><span>Calle</span><input id="fCalle" list="calles" required placeholder="Albereda Jaume I"></label>
+   <label id="lMin"><span>Minutos</span><input id="fMin" type="number" min="0" max="180" inputmode="numeric" placeholder="Buscando sitio"></label>
+   <label><span>Hora</span><input id="fHora" type="time" required></label>
+  </div>
+  <datalist id="calles"></datalist>
+  <div><div class="flbl">Tipo de zona</div><div class="seg big" id="fZona" role="group" aria-label="Tipo de zona"></div></div>
+  <button class="cap c-dark" type="submit">Guardar</button>
+  <button class="link" type="button" id="btnClose" style="color:var(--blue)">Cancelar</button>
+ </form>
+</section>
+
+<style>
+.page{position:fixed;inset:0;z-index:25;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 32px);transform:translateY(0);transition:transform .3s ease}
+.page .wrap{max-width:560px;margin:0 auto}
+.top{display:flex;justify-content:space-between;align-items:center;height:52px}
+.back{width:44px;height:44px;border-radius:22px;background:var(--card);box-shadow:0 2px 10px rgba(0,0,0,.08);display:flex;align-items:center;justify-content:center}
+.page h1{margin:6px 0 2px;font-size:34px;font-weight:700;letter-spacing:-.8px}
+.group{margin-top:16px;background:var(--card);border-radius:22px;overflow:hidden}
+.li{display:flex;align-items:center;gap:12px;padding:0 14px;min-height:70px;text-decoration:none;color:inherit}
+.li .t{display:flex;flex-direction:column;flex:1;align-self:stretch;justify-content:center;padding:10px 0}
+.li+.li .t{border-top:.5px solid var(--sep)}
+.li b{font-size:17px;font-weight:600}
+.chev{flex:none;color:#b0b3b9}
+.hdr{margin:22px 0 8px 14px;font-size:13px;color:var(--mute)}
+.chart{background:var(--card);border-radius:22px;padding:16px}
+.bars{display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:4px;align-items:end;height:80px}
+.bars i{display:block;border-radius:4px;background:var(--blue)}
+.bars i.hot{background:var(--orange)}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:8px}
+.hist .li{min-height:58px}
+.del{font-size:14px;color:var(--mute);padding:8px}
+.del.sure{color:#fff;background:var(--red);border-radius:10px;padding:6px 10px}
+.demo{margin-top:14px;padding:12px 14px;border-radius:16px;background:rgba(255,106,61,.14);font-size:14px}
+.empty{padding:18px;color:var(--mute);font-size:15px}
+.foot{margin:18px 14px 0;font-size:13px;color:var(--mute)}
+</style>
+<section class="page" id="rank" hidden>
+ <div class="wrap">
+  <div class="top">
+   <button class="back" id="btnBack" aria-label="Volver al mapa"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+   <span class="sub" id="dataCount"></span>
+  </div>
+  <h1>Mejores sitios</h1>
+  <div class="sub" id="rankSub"></div>
+  <div class="seg" id="rankSeg" role="group" aria-label="Filtro" style="margin-top:14px">
+   <button data-f="now" aria-pressed="true">Ahora</button><button data-f="near" aria-pressed="false">Cerca de mí</button><button data-f="other" aria-pressed="false">Otra hora</button>
+  </div>
+  <div class="timepick" id="timepick2" hidden style="margin-top:10px"><select id="pDia2" aria-label="Día"></select><input id="pHora2" type="time" aria-label="Hora"></div>
+  <div class="demo" id="demo" hidden>Son datos de ejemplo para que veas cómo funciona. Desaparecen en cuanto se guarde el primer registro en esta ciudad.</div>
+  <div class="group" id="recs"></div>
+  <div class="hdr" id="hoursHdr">Cuándo es más fácil (minutos buscando)</div>
+  <div class="chart"><div class="bars" id="hours"></div><div class="axis"><span>7 h</span><span>11 h</span><span>15 h</span><span>19 h</span><span>23 h</span></div></div>
+  <div class="hdr" id="histHdr">Registros</div>
+  <div class="group hist" id="hist"></div>
+  <div class="row2" style="margin-top:16px"><button class="cap c-soft" id="btnManual">Apuntar a mano</button><button class="cap c-soft" id="btnShare">Copiar enlace</button></div>
+  <div id="adminBox" class="ad" hidden>
+   <div class="hdr" id="pendHdr">Colaboradores</div>
+   <div class="group" id="pend"></div>
+   <div class="hdr" id="membHdr">Bloqueados</div>
+   <div class="group" id="memb"></div>
+  </div>
+  <p class="foot" id="status">Cargando…</p>
+  <p class="foot"><button class="adminlink" style="padding:0" id="btnAdmin" data-admin-login>Soy el administrador</button></p>
+  <p class="foot">© 2026 Alejandro · Dónde aparcar. Todos los derechos reservados.</p>
+  <p class="foot">Mapa © OpenStreetMap. Calles: Nominatim (OpenStreetMap).</p>
+ </div>
+</section>
+
+
+<style>
+.adminlink{font-size:14px;color:var(--blue);padding:10px}
+.ad .li{min-height:60px}
+.ad .acts{display:flex;gap:6px;flex:none}
+.ad .acts button{height:34px;padding:0 12px;border-radius:17px;font-size:14px;font-weight:600;background:var(--fill)}
+.ad .acts .warn{background:var(--red);color:#fff}
+</style>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
